@@ -1,9 +1,10 @@
 // 2FA codes: TOTP accounts kept in the Keychain, typed into the focused field
 // after Touch ID — the same gate and the same keystroke path as the password.
 //
-// Adding an account: "Scan QR code…" reads the setup QR straight off the screen
-// (ScreenCaptureKit + Vision, needs Screen Recording) or, without that
-// permission, from a screenshot on the clipboard (Cmd-Ctrl-Shift-4); "Add
+// Adding an account: "Scan QR code…" checks the clipboard first (a screenshot of
+// the QR, Cmd-Ctrl-Shift-4, a copied image or image file, or an otpauth:// link)
+// and only with nothing there reads the setup QR straight off the screen
+// (ScreenCaptureKit + Vision, needs Screen Recording); "Add
 // manually…" takes the text key or the otpauth:// link. Right after saving, the
 // current code is shown, copied and can be typed, to finish the site's setup.
 //
@@ -195,8 +196,8 @@ enum CodeClipboard {
 // MARK: - QR codes
 
 enum QRScanner {
-    /// otpauth:// links found in QR codes in the image.
-    static func otpauthLinks(in image: CGImage) -> [String] {
+    /// Payloads of every QR code in the image.
+    static func qrPayloads(in image: CGImage) -> [String] {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
         do {
@@ -205,9 +206,13 @@ enum QRScanner {
             log("⚠️ 2FA: QR detection failed: \(error.localizedDescription).")
             return []
         }
-        let found = (request.results ?? []).compactMap { $0.payloadStringValue }
+        return (request.results ?? []).compactMap { $0.payloadStringValue }
+    }
+
+    /// otpauth:// links found in QR codes in the image.
+    static func otpauthLinks(in image: CGImage) -> [String] {
         var seen = Set<String>()
-        return found.filter { OTPAuthURI.looksLikeURI($0) && seen.insert($0).inserted }
+        return qrPayloads(in: image).filter { OTPAuthURI.looksLikeURI($0) && seen.insert($0).inserted }
     }
 
     /// Captures every display (ScreenCaptureKit). Needs Screen Recording.
@@ -231,15 +236,30 @@ enum QRScanner {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
     }
 
-    /// An otpauth:// link on the clipboard: as text, or inside a screenshot image.
-    static func clipboardLinks() -> [String] {
+    /// The image on the clipboard: a screenshot or a copied image, or an image file
+    /// copied in Finder. nil when there is none.
+    static func clipboardImage() -> CGImage? {
         let pb = NSPasteboard.general
-        if let text = pb.string(forType: .string), OTPAuthURI.looksLikeURI(text) {
-            return [text.trimmingCharacters(in: .whitespacesAndNewlines)]
+        var image = (pb.readObjects(forClasses: [NSImage.self]) as? [NSImage])?.first
+        if image == nil,
+           let url = (pb.readObjects(forClasses: [NSURL.self],
+                                     options: [.urlReadingFileURLsOnly: true]) as? [URL])?.first {
+            image = NSImage(contentsOf: url)
         }
-        guard let image = (pb.readObjects(forClasses: [NSImage.self]) as? [NSImage])?.first,
-              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
-        return otpauthLinks(in: cg)
+        return image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+    }
+
+    /// What the clipboard holds for "Scan QR Code…": an otpauth:// link as text, or the
+    /// QR codes of an image on it (see classifyClipboard in TouchPassCore).
+    static func scanClipboard() -> ClipboardQR {
+        let text = NSPasteboard.general.string(forType: .string)
+        if let text = text, OTPAuthURI.looksLikeURI(text) {
+            return classifyClipboard(text: text, qrPayloads: nil)
+        }
+        let payloads = clipboardImage().map { qrPayloads(in: $0) }
+        let result = classifyClipboard(text: text, qrPayloads: payloads)
+        if payloads != nil { log("2FA: clipboard image scanned, \(payloads!.count) QR code(s) found.") }
+        return result
     }
 }
 
@@ -489,7 +509,40 @@ final class TwoFactorController: NSObject {
 
     // MARK: Adding
 
+    /// The clipboard first: a screenshot of the QR code (Cmd-Ctrl-Shift-4) or a
+    /// copied otpauth:// link is used right away, and an image without a 2FA code is
+    /// reported instead of silently scanning the screen. Only an empty clipboard
+    /// (no image, no link) goes on to the screen.
     private func scan() {
+        switch QRScanner.scanClipboard() {
+        case .links(let links):
+            foundLinks(links, fromClipboard: true)
+        case let .noOTPCode(migration, otherCodes):
+            clipboardImageHasNoCode(migration: migration, otherCodes: otherCodes)
+        case .nothing:
+            scanScreen()
+        }
+    }
+
+    private func clipboardImageHasNoCode(migration: Bool, otherCodes: Int) {
+        let detail: String
+        if migration {
+            detail = "It is a Google Authenticator export (otpauth-migration://), which TouchPass cannot read. " +
+                "Use the setup QR code the site shows when you turn on 2FA, or add the account with its text " +
+                "key via \"Add Manually…\"."
+        } else if otherCodes > 0 {
+            detail = "The image has a QR code, but not a 2FA setup one (otpauth://)."
+        } else {
+            detail = "No QR code was found in the image. Copy a screenshot with the whole code in it " +
+                "(Cmd-Ctrl-Shift-4, select the code), or add the account via \"Add Manually…\"."
+        }
+        let alert = makeAlert("No 2FA QR code in the clipboard image", detail)
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Scan the Screen")
+        if runModal(alert) == .alertSecondButtonReturn { scanScreen() }
+    }
+
+    private func scanScreen() {
         if ScreenRecording.isAllowed {
             Task { @MainActor in
                 var links: [String] = []
@@ -498,14 +551,10 @@ final class TwoFactorController: NSObject {
                 } catch {
                     log("⚠️ 2FA: screen capture failed: \(error.localizedDescription).")
                 }
-                // Not on screen (or capture failed): a screenshot on the clipboard still works.
-                if links.isEmpty { links = QRScanner.clipboardLinks(); self.foundLinks(links, fromClipboard: true) }
-                else { self.foundLinks(links, fromClipboard: false) }
+                self.foundLinks(links, fromClipboard: false)
             }
             return
         }
-        let links = QRScanner.clipboardLinks()
-        if !links.isEmpty { foundLinks(links, fromClipboard: true); return }
 
         let alert = makeAlert("Allow Screen Recording to scan the QR code",
             "TouchPass reads the 2FA setup QR code straight off the screen, which needs the Screen Recording " +

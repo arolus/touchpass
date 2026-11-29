@@ -219,6 +219,34 @@ public func parseSecretInput(_ text: String) throws -> (account: OTPAccount, sug
     return (try OTPAccount(secret: text), nil)
 }
 
+/// What "Scan QR Code…" found on the clipboard, checked before the screen.
+public enum ClipboardQR: Equatable, Sendable {
+    /// Neither an otpauth:// link nor an image: go on to scan the screen.
+    case nothing
+    /// otpauth:// links, from text or from QR codes in the image (deduplicated, in order).
+    case links([String])
+    /// An image is on the clipboard but holds no 2FA setup QR code. `migration` is set
+    /// for a Google Authenticator export (otpauth-migration://), `otherCodes` counts the
+    /// QR codes that hold something else.
+    case noOTPCode(migration: Bool, otherCodes: Int)
+}
+
+/// Decides what the clipboard holds. `qrPayloads` is nil when there is no image on the
+/// clipboard, else the payloads of every QR code found in it (possibly none).
+public func classifyClipboard(text: String?, qrPayloads: [String]?) -> ClipboardQR {
+    if let text = text, OTPAuthURI.looksLikeURI(text) {
+        return .links([text.trimmingCharacters(in: .whitespacesAndNewlines)])
+    }
+    guard let payloads = qrPayloads else { return .nothing }
+    var seen = Set<String>()
+    let links = payloads.filter { OTPAuthURI.looksLikeURI($0) }
+        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        .filter { seen.insert($0).inserted }
+    if !links.isEmpty { return .links(links) }
+    let migration = payloads.contains { $0.lowercased().hasPrefix("otpauth-migration://") }
+    return .noOTPCode(migration: migration, otherCodes: payloads.count)
+}
+
 /// Groups a code for display: "123 456", "1234 5678".
 public func formatCode(_ code: String) -> String {
     guard code.count >= 6 else { return code }

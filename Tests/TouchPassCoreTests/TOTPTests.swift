@@ -163,3 +163,34 @@ final class EmptyFolderTests: XCTestCase {
         XCTAssertEqual(g.folders[1].accounts, ["a"])
     }
 }
+
+final class ClipboardQRTests: XCTestCase {
+    let link = "otpauth://totp/Example:me?secret=JBSWY3DPEHPK3PXP&issuer=Example"
+
+    func testOTPAuthTextIsUsedAsIs() {
+        XCTAssertEqual(classifyClipboard(text: "  \(link)\n", qrPayloads: nil), .links([link]))
+    }
+
+    func testNoImageAndNoLinkMeansScanTheScreen() {
+        XCTAssertEqual(classifyClipboard(text: nil, qrPayloads: nil), .nothing)
+        XCTAssertEqual(classifyClipboard(text: "hello", qrPayloads: nil), .nothing)
+    }
+
+    func testScreenshotWithTwoFactorQR() {
+        XCTAssertEqual(classifyClipboard(text: nil, qrPayloads: ["https://example.com", link, link]),
+                       .links([link]))
+    }
+
+    /// An image is on the clipboard: the answer comes from it, never from the screen.
+    func testScreenshotWithoutQRIsReportedNotSkipped() {
+        XCTAssertEqual(classifyClipboard(text: nil, qrPayloads: []),
+                       .noOTPCode(migration: false, otherCodes: 0))
+        XCTAssertEqual(classifyClipboard(text: nil, qrPayloads: ["https://example.com"]),
+                       .noOTPCode(migration: false, otherCodes: 1))
+    }
+
+    func testGoogleAuthenticatorExportIsRecognized() {
+        XCTAssertEqual(classifyClipboard(text: nil, qrPayloads: ["otpauth-migration://offline?data=CjEK"]),
+                       .noOTPCode(migration: true, otherCodes: 1))
+    }
+}

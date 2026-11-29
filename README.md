@@ -89,14 +89,20 @@ in the menu on purpose: drawing it would read the key without Touch ID.
 
 Adding an account (OTP submenu):
 
-- **Scan QR Code…** — open the site's 2FA setup page and choose it: the QR code is
-  read straight off the screen (ScreenCaptureKit + Vision; the capture stays in
-  memory). Needs **Screen Recording**; the first time, the dialog offers «Allow…».
-  Without that permission it reads the QR from a screenshot on the clipboard
-  (Cmd-Ctrl-Shift-4, select the code), or an `otpauth://` link copied as text; the
-  clipboard is cleared afterwards. The otpauth label fills in the name
+- **Scan QR Code…** — checks the **clipboard first** (since 1.4.2): a screenshot of
+  the QR code (Cmd-Ctrl-Shift-4, select the code), a copied image, an image file
+  copied in Finder, or an `otpauth://` link copied as text is used right away, and
+  the clipboard is cleared afterwards. An image without a 2FA code gets its own
+  alert («No 2FA QR code in the clipboard image»; a Google Authenticator export,
+  `otpauth-migration://`, is named as such) with a «Scan the Screen» button.
+  Before 1.4.2 the screen was scanned first when Screen Recording was allowed, and
+  a clipboard screenshot did not work for the owner on November 29, 2026.
+  With nothing on the clipboard the QR code is read straight off the screen
+  (ScreenCaptureKit + Vision; the capture stays in memory). That needs **Screen
+  Recording**; the first time, the dialog offers «Allow…». The decision is
+  `classifyClipboard` in TouchPassCore, with tests. The otpauth label fills in the name
   ("WordPress.org: alice") and the issuer the folder; digits, period and
-  algorithm (SHA-1/256/512) are honoured.
+  algorithm (SHA-1/256/512) are honored.
 - **Add Manually…** — the text key the site shows under its QR code (base32,
   spaces and dashes are fine) or the whole `otpauth://` link.
 
