@@ -328,8 +328,9 @@ final class TwoFactorController: NSObject {
 
     /// An account: its own submenu with what can be done to it.
     private func accountItem(_ name: String, folder: String?, folders: [String]) -> NSMenuItem {
+        // No tooltip with the full name: it popped up over the account's submenu and
+        // hid its items (November 29, 2026). The folder already says the rest.
         let item = NSMenuItem(title: displayName(name, inFolder: folder), action: nil, keyEquivalent: "")
-        item.toolTip = name
         let sub = NSMenu()
         // The code is not shown here: reading the key to draw it would skip the
         // Touch ID gate. Touch ID → it is typed (and copied).
