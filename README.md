@@ -159,6 +159,9 @@ restarts. Menu: «Auto-update» toggle, «Check for Updates» / «Update to X».
 background update waits while a TouchPass window or dialog is open. A
 team-signed app installs only a release signed by the same team, so a
 tampered release cannot replace it.
+Since 1.4.3 the check adds a cache-busting `?t=<unix time>`: right after 1.4.2 was
+published on November 29, 2026, GitHub's edge served the old redirect (to v1.4.1)
+for a few minutes, and «Check for Updates» reported "up to date".
 
 Releasing (maintainer's Mac; the certificate never goes to CI — the mirror's CI
 only runs the tests):

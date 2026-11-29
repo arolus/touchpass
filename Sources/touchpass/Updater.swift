@@ -70,7 +70,7 @@ final class Updater {
     /// unauthenticated): /releases/latest redirects to .../tag/vX.Y.Z, and the
     /// asset URL follows from the tag. Completion runs on a URLSession queue.
     static func fetchLatest(completion: @escaping (Release?, String?) -> Void) {
-        let url = URL(string: "https://github.com/\(releasesRepo)/releases/latest")!
+        let url = latestReleaseURL(repo: releasesRepo)
         let session = URLSession(configuration: .ephemeral, delegate: RedirectCatcher(), delegateQueue: nil)
         var request = URLRequest(url: url)
         request.timeoutInterval = 30

@@ -14,6 +14,14 @@ final class VersionTests: XCTestCase {
     func testVersionFromReleaseRedirect() {
         XCTAssertEqual(versionFromReleaseLocation("https://github.com/arolus/touchpass/releases/tag/v1.2.3"), "1.2.3")
         XCTAssertNil(versionFromReleaseLocation("https://github.com/arolus/touchpass/releases"))
+    }
+
+    /// Each check asks for a fresh URL, so a stale edge cache cannot hide a release.
+    func testLatestReleaseURLBustsTheCache() {
+        let a = latestReleaseURL(repo: "arolus/touchpass", now: Date(timeIntervalSince1970: 1_800_000_000))
+        let b = latestReleaseURL(repo: "arolus/touchpass", now: Date(timeIntervalSince1970: 1_800_000_060))
+        XCTAssertEqual(a.absoluteString, "https://github.com/arolus/touchpass/releases/latest?t=1800000000")
+        XCTAssertNotEqual(a, b)
         XCTAssertNil(versionFromReleaseLocation("https://github.com/arolus/touchpass/releases/tag/vnext"))
         XCTAssertNil(versionFromReleaseLocation("https://github.com/arolus/touchpass/releases/tag/v1..2"))
     }

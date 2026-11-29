@@ -16,6 +16,13 @@ public func isNewerVersion(_ a: String, than b: String) -> Bool {
 }
 
 /// "https://github.com/o/r/releases/tag/v1.2.3" → "1.2.3"; nil when it is not a version tag.
+/// The /releases/latest URL with a cache-busting query: GitHub's edge kept serving a
+/// redirect to v1.4.1 for minutes after v1.4.2 was published (November 29, 2026), so
+/// "Check for Updates" said "up to date". The redirect is the same with a query.
+public func latestReleaseURL(repo: String, now: Date = Date()) -> URL {
+    URL(string: "https://github.com/\(repo)/releases/latest?t=\(Int(now.timeIntervalSince1970))")!
+}
+
 public func versionFromReleaseLocation(_ location: String) -> String? {
     guard let tag = URL(string: location)?.lastPathComponent, tag.hasPrefix("v") else { return nil }
     let version = String(tag.dropFirst())
