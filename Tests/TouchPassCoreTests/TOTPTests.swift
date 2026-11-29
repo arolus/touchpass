@@ -184,13 +184,14 @@ final class ClipboardQRTests: XCTestCase {
     /// An image is on the clipboard: the answer comes from it, never from the screen.
     func testScreenshotWithoutQRIsReportedNotSkipped() {
         XCTAssertEqual(classifyClipboard(text: nil, qrPayloads: []),
-                       .noOTPCode(migration: false, otherCodes: 0))
+                       .noOTPCode(otherCodes: 0))
         XCTAssertEqual(classifyClipboard(text: nil, qrPayloads: ["https://example.com"]),
-                       .noOTPCode(migration: false, otherCodes: 1))
+                       .noOTPCode(otherCodes: 1))
     }
 
     func testGoogleAuthenticatorExportIsRecognized() {
-        XCTAssertEqual(classifyClipboard(text: nil, qrPayloads: ["otpauth-migration://offline?data=CjEK"]),
-                       .noOTPCode(migration: true, otherCodes: 1))
+        let export = "otpauth-migration://offline?data=CjEK"
+        XCTAssertEqual(classifyClipboard(text: nil, qrPayloads: [export, export]), .migration([export]))
+        XCTAssertEqual(classifyClipboard(text: export, qrPayloads: nil), .migration([export]))
     }
 }

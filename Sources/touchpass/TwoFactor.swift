@@ -209,12 +209,6 @@ enum QRScanner {
         return (request.results ?? []).compactMap { $0.payloadStringValue }
     }
 
-    /// otpauth:// links found in QR codes in the image.
-    static func otpauthLinks(in image: CGImage) -> [String] {
-        var seen = Set<String>()
-        return qrPayloads(in: image).filter { OTPAuthURI.looksLikeURI($0) && seen.insert($0).inserted }
-    }
-
     /// Captures every display (ScreenCaptureKit). Needs Screen Recording.
     static func captureScreens() async throws -> [CGImage] {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -512,46 +506,126 @@ final class TwoFactorController: NSObject {
     /// The clipboard first: a screenshot of the QR code (Cmd-Ctrl-Shift-4) or a
     /// copied otpauth:// link is used right away, and an image without a 2FA code is
     /// reported instead of silently scanning the screen. Only an empty clipboard
-    /// (no image, no link) goes on to the screen.
+    /// (no image, no link) goes on to the screen. A Google Authenticator export
+    /// (otpauth-migration://) imports all its accounts at once.
     private func scan() {
-        switch QRScanner.scanClipboard() {
+        handle(QRScanner.scanClipboard(), fromClipboard: true)
+    }
+
+    private func handle(_ found: ClipboardQR, fromClipboard: Bool) {
+        switch found {
         case .links(let links):
-            foundLinks(links, fromClipboard: true)
-        case let .noOTPCode(migration, otherCodes):
-            clipboardImageHasNoCode(migration: migration, otherCodes: otherCodes)
-        case .nothing:
+            foundLinks(links, fromClipboard: fromClipboard)
+        case .migration(let exports):
+            importExports(exports, fromClipboard: fromClipboard)
+        case .noOTPCode(let otherCodes) where fromClipboard:
+            clipboardImageHasNoCode(otherCodes: otherCodes)
+        case .nothing where fromClipboard:
             scanScreen()
+        case .noOTPCode, .nothing:
+            foundLinks([], fromClipboard: false)
         }
     }
 
-    private func clipboardImageHasNoCode(migration: Bool, otherCodes: Int) {
-        let detail: String
-        if migration {
-            detail = "It is a Google Authenticator export (otpauth-migration://), which TouchPass cannot read. " +
-                "Use the setup QR code the site shows when you turn on 2FA, or add the account with its text " +
-                "key via \"Add Manually…\"."
-        } else if otherCodes > 0 {
-            detail = "The image has a QR code, but not a 2FA setup one (otpauth://)."
-        } else {
-            detail = "No QR code was found in the image. Copy a screenshot with the whole code in it " +
-                "(Cmd-Ctrl-Shift-4, select the code), or add the account via \"Add Manually…\"."
-        }
+    private func clipboardImageHasNoCode(otherCodes: Int) {
+        let detail = otherCodes > 0
+            ? "The image has a QR code, but not a 2FA one (otpauth:// or a Google Authenticator export)."
+            : "No QR code was found in the image. Copy a screenshot with the whole code in it " +
+              "(Cmd-Ctrl-Shift-4, select the code), or add the account via \"Add Manually…\"."
         let alert = makeAlert("No 2FA QR code in the clipboard image", detail)
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Scan the Screen")
         if runModal(alert) == .alertSecondButtonReturn { scanScreen() }
     }
 
+    /// Google Authenticator export: every TOTP account in the QR code(s) is saved
+    /// under "Issuer: account" in the folder of its issuer. Names TouchPass already
+    /// has are left alone, never overwritten.
+    private func importExports(_ exports: [String], fromClipboard: Bool) {
+        var accounts: [MigratedAccount] = []
+        var skipped: [String] = []
+        var batches = Set<Int>(), batchSize = 1
+        for link in exports {
+            do {
+                let batch = try GoogleAuthMigration.parse(link)
+                accounts += batch.accounts
+                skipped += batch.skipped
+                batches.insert(batch.batchIndex)
+                batchSize = max(batchSize, batch.batchSize)
+            } catch {
+                skipped.append("an export QR code could not be read: \(error)")
+            }
+        }
+        // The export is a secret; it should not linger on the clipboard.
+        if fromClipboard { NSPasteboard.general.clearContents() }
+
+        let more = batchSize > batches.count
+            ? "\n\nGoogle Authenticator split the export into \(batchSize) QR codes; this was " +
+              "\(batches.count == 1 ? "number \(batches.first! + 1)" : "\(batches.count) of them")" +
+              ". Copy a screenshot of each of the others and choose \"Scan QR Code…\" again."
+            : ""
+
+        // Final names: unique within the import; existing ones are kept as they are.
+        var planned: [(name: String, item: MigratedAccount)] = []
+        var existing: [String] = []
+        var used = Set<String>()
+        for item in accounts {
+            var name = item.suggestedName, n = 2
+            while used.contains(name) { name = "\(item.suggestedName) (\(n))"; n += 1 }
+            used.insert(name)
+            if OTPKeychain.exists(name) { existing.append(name) } else { planned.append((name, item)) }
+        }
+
+        func list(_ names: [String]) -> String {
+            let shown = names.prefix(12).map { "• \($0)" }.joined(separator: "\n")
+            return names.count > 12 ? shown + "\n• … and \(names.count - 12) more" : shown
+        }
+        var details = ""
+        if !planned.isEmpty { details += list(planned.map(\.name)) }
+        if !existing.isEmpty { details += "\n\nAlready in TouchPass, left as they are:\n" + list(existing) }
+        if !skipped.isEmpty { details += "\n\nNot imported:\n" + list(skipped) }
+
+        guard !planned.isEmpty else {
+            let alert = makeAlert("Nothing to import from Google Authenticator", details + more)
+            alert.addButton(withTitle: "OK")
+            runModal(alert)
+            return
+        }
+        let ask = makeAlert("Import \(planned.count) account\(planned.count == 1 ? "" : "s") from Google Authenticator?",
+            details + "\n\nEach goes into the folder of its site in TouchPass → OTP.")
+        ask.addButton(withTitle: "Import")
+        ask.addButton(withTitle: "Cancel")
+        guard runModal(ask) == .alertFirstButtonReturn else { return }
+
+        var saved = 0
+        var failed: [String] = []
+        for (name, item) in planned {
+            if OTPKeychain.save(name, item.account) {
+                OTPKeychain.setFolder(name, item.issuer)
+                saved += 1
+            } else {
+                failed.append(name)
+            }
+        }
+        log("2FA: imported \(saved) Google Authenticator account(s), \(failed.count) failed, " +
+            "\(existing.count) already present, \(skipped.count) skipped.")
+        var result = "They are in TouchPass → OTP, in folders by site."
+        if !failed.isEmpty { result += "\n\nThe Keychain refused (details in the log):\n" + list(failed) }
+        let done = makeAlert("Imported \(saved) account\(saved == 1 ? "" : "s")", result + more)
+        done.addButton(withTitle: "OK")
+        runModal(done)
+    }
+
     private func scanScreen() {
         if ScreenRecording.isAllowed {
             Task { @MainActor in
-                var links: [String] = []
+                var payloads: [String] = []
                 do {
-                    for image in try await QRScanner.captureScreens() { links += QRScanner.otpauthLinks(in: image) }
+                    for image in try await QRScanner.captureScreens() { payloads += QRScanner.qrPayloads(in: image) }
                 } catch {
                     log("⚠️ 2FA: screen capture failed: \(error.localizedDescription).")
                 }
-                self.foundLinks(links, fromClipboard: false)
+                self.handle(classifyClipboard(text: nil, qrPayloads: payloads), fromClipboard: false)
             }
             return
         }

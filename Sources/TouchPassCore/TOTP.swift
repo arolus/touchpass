@@ -219,32 +219,38 @@ public func parseSecretInput(_ text: String) throws -> (account: OTPAccount, sug
     return (try OTPAccount(secret: text), nil)
 }
 
-/// What "Scan QR Code…" found on the clipboard, checked before the screen.
+/// What "Scan QR Code…" found on the clipboard (or the screen).
 public enum ClipboardQR: Equatable, Sendable {
     /// Neither an otpauth:// link nor an image: go on to scan the screen.
     case nothing
     /// otpauth:// links, from text or from QR codes in the image (deduplicated, in order).
     case links([String])
-    /// An image is on the clipboard but holds no 2FA setup QR code. `migration` is set
-    /// for a Google Authenticator export (otpauth-migration://), `otherCodes` counts the
+    /// Google Authenticator export links (otpauth-migration://), deduplicated, in order.
+    case migration([String])
+    /// An image is on the clipboard but holds no 2FA QR code; `otherCodes` counts the
     /// QR codes that hold something else.
-    case noOTPCode(migration: Bool, otherCodes: Int)
+    case noOTPCode(otherCodes: Int)
 }
 
 /// Decides what the clipboard holds. `qrPayloads` is nil when there is no image on the
 /// clipboard, else the payloads of every QR code found in it (possibly none).
 public func classifyClipboard(text: String?, qrPayloads: [String]?) -> ClipboardQR {
-    if let text = text, OTPAuthURI.looksLikeURI(text) {
-        return .links([text.trimmingCharacters(in: .whitespacesAndNewlines)])
+    if let text = text {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if OTPAuthURI.looksLikeURI(t) { return .links([t]) }
+        if GoogleAuthMigration.looksLikeURI(t) { return .migration([t]) }
     }
     guard let payloads = qrPayloads else { return .nothing }
-    var seen = Set<String>()
-    let links = payloads.filter { OTPAuthURI.looksLikeURI($0) }
-        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        .filter { seen.insert($0).inserted }
+    func unique(_ match: (String) -> Bool) -> [String] {
+        var seen = Set<String>()
+        return payloads.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { match($0) && seen.insert($0).inserted }
+    }
+    let links = unique(OTPAuthURI.looksLikeURI)
     if !links.isEmpty { return .links(links) }
-    let migration = payloads.contains { $0.lowercased().hasPrefix("otpauth-migration://") }
-    return .noOTPCode(migration: migration, otherCodes: payloads.count)
+    let exports = unique(GoogleAuthMigration.looksLikeURI)
+    if !exports.isEmpty { return .migration(exports) }
+    return .noOTPCode(otherCodes: payloads.count)
 }
 
 /// Groups a code for display: "123 456", "1234 5678".

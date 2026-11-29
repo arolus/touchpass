@@ -93,8 +93,16 @@ Adding an account (OTP submenu):
   the QR code (Cmd-Ctrl-Shift-4, select the code), a copied image, an image file
   copied in Finder, or an `otpauth://` link copied as text is used right away, and
   the clipboard is cleared afterwards. An image without a 2FA code gets its own
-  alert («No 2FA QR code in the clipboard image»; a Google Authenticator export,
-  `otpauth-migration://`, is named as such) with a «Scan the Screen» button.
+  alert («No 2FA QR code in the clipboard image») with a «Scan the Screen» button.
+  **Google Authenticator export** (since 1.4.3): an `otpauth-migration://` QR code
+  (Authenticator → Transfer accounts → Export), on the clipboard or on screen,
+  imports all its TOTP accounts at once. The alert lists them and asks once. Each
+  account is saved as "Issuer: account" in the issuer's folder. Names TouchPass
+  already has are left as they are, never overwritten. HOTP and MD5 accounts are
+  listed as not imported. A large export comes as several QR codes, and the final
+  alert says which one was read and asks for the rest.
+  Parser: `GoogleAuthMigration` in TouchPassCore (protobuf
+  MigrationPayload, with tests).
   Before 1.4.2 the screen was scanned first when Screen Recording was allowed, and
   a clipboard screenshot did not work for the owner on November 29, 2026.
   With nothing on the clipboard the QR code is read straight off the screen
