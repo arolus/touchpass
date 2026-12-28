@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "TouchPass",
-    "description": "Search the selected text from the context menu.",
+    "description": "Download the video of the current page, and search the selected text from the context menu.",
     "version": "__VERSION__",
     "icons": {
         "48": "images/icon-48.png",
@@ -14,5 +14,9 @@
         "scripts": ["background.js"],
         "persistent": false
     },
-    "permissions": ["contextMenus", "activeTab"]
+    "action": {
+        "default_title": "TouchPass",
+        "default_popup": "popup.html"
+    },
+    "permissions": ["contextMenus", "activeTab", "scripting", "nativeMessaging"]
 }

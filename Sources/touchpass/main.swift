@@ -1568,6 +1568,10 @@ if let i = args.firstIndex(of: "--dns") {
     exit(runDNSCommand(i + 1 < args.count ? args[i + 1] : ""))
 }
 
+if let i = args.firstIndex(of: "--download") {
+    exit(runDownloadCommand(i + 1 < args.count ? args[i + 1] : "") ? 0 : 1)
+}
+
 // `--agent` — фоновый запуск из LaunchAgent.
 let isAgent = args.contains("--agent")
 
@@ -1598,6 +1602,8 @@ statusBar.twoFactor = twoFactor
 let updater = Updater()
 statusBar.updater = updater
 updater.start()
+let videoDownloader = VideoDownloader(inbox: VideoInbox.shared())
+videoDownloader.start()
 
 func openSetup() { DispatchQueue.main.async { setup.show() } }
 

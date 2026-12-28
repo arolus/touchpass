@@ -123,6 +123,12 @@ final class Updater {
                     log("Update \(release.version) postponed: a TouchPass window is open.")
                     return
                 }
+                if videoDownloader.isBusy {
+                    self.busy = false
+                    log("Update \(release.version) postponed: a video is downloading.")
+                    if force { Updater.alert("A video is downloading. Update when it is finished.") }
+                    return
+                }
                 log("Update \(appVersion) → \(release.version): downloading…")
                 if force {
                     Updater.alert("Updating \(appVersion) → \(release.version). TouchPass restarts by itself." +

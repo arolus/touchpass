@@ -27,5 +27,7 @@
     <!-- Причина запроса Touch ID (показывается в промпте) -->
     <key>NSFaceIDUsageDescription</key>
     <string>Ввод сохранённого пароля по отпечатку.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>TouchPass saves the videos you download from Safari to this folder.</string>
 </dict>
 </plist>

@@ -13,5 +13,8 @@ final class SafariExtensionTests: XCTestCase {
         let permissions = manifest?["permissions"] as? [String] ?? []
         XCTAssertTrue(permissions.contains("contextMenus"))
         XCTAssertTrue(permissions.contains("activeTab"))
+        // The popup reads the page and talks to the app.
+        XCTAssertTrue(permissions.contains("scripting"))
+        XCTAssertTrue(permissions.contains("nativeMessaging"))
     }
 }

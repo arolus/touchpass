@@ -1,0 +1,29 @@
+:root { color-scheme: light dark; }
+body {
+    box-sizing: border-box;
+    width: 260px;
+    margin: 0;
+    padding: 6px;
+    font: 13px -apple-system, system-ui, sans-serif;
+}
+button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+}
+button[hidden] { display: none; }
+button:enabled:hover, button:focus-visible { background: AccentColor; color: AccentColorText; outline: none; }
+button:disabled { opacity: 0.4; }
+svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+p { margin: 2px 8px 6px; opacity: 0.7; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+p:empty { display: none; }
+progress { display: block; width: calc(100% - 16px); margin: 0 8px 6px; }
+progress[hidden] { display: none; }
