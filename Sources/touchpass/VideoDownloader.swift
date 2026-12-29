@@ -27,6 +27,8 @@ struct VideoError: LocalizedError {
 
 final class VideoDownloader {
     private let inbox: VideoInbox?
+    /// nil: Downloads.
+    private let folder: URL?
     private let queue = DispatchQueue(label: "com.arsidian.touchpass.video", qos: .userInitiated)
     private let lock = NSLock()
     private var waiting = 0
@@ -43,7 +45,10 @@ final class VideoDownloader {
     static let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("TouchPass/video", isDirectory: true)
 
-    init(inbox: VideoInbox?) { self.inbox = inbox }
+    init(inbox: VideoInbox?, folder: URL? = nil) {
+        self.inbox = inbox
+        self.folder = folder
+    }
 
     var isBusy: Bool { locked { active || waiting > 0 } }
 
@@ -266,21 +271,23 @@ final class VideoDownloader {
             started: { [weak self] pid in self?.locked { self?.child = pid } }, onLine: onLine)
     }
 
-    /// Moves a finished file to Downloads under a free name.
+    /// Moves a finished file to Downloads (or the given folder) under a free name.
     private func save(_ file: URL, as name: String) throws -> URL {
         let fm = FileManager.default
-        guard let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
+        guard let downloads = folder ?? fm.urls(for: .downloadsDirectory, in: .userDomainMask).first else {
             throw VideoError("There is no Downloads folder.")
         }
         let target = downloads.appendingPathComponent(VideoFormats.freeName(name) {
             fm.fileExists(atPath: downloads.appendingPathComponent($0).path)
         })
         do { try fm.moveItem(at: file, to: target) } catch {
-            throw VideoError("Could not save to Downloads: \(error.localizedDescription)")
+            throw VideoError("Could not save to \(downloads.lastPathComponent): \(error.localizedDescription)")
         }
         // The Dock's Downloads stack bounces, as after a Safari download.
-        DistributedNotificationCenter.default().post(
-            name: Notification.Name("com.apple.DownloadFileFinished"), object: target.path)
+        if folder == nil {
+            DistributedNotificationCenter.default().post(
+                name: Notification.Name("com.apple.DownloadFileFinished"), object: target.path)
+        }
         locked { lastFile = target }
         return target
     }
@@ -671,13 +678,14 @@ private func sha256(_ file: URL) -> String? {
     return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 }
 
-/// `touchpass --download <link>`: the same path without the popup and the running app.
-func runDownloadCommand(_ text: String) -> Bool {
+/// `touchpass --download <link> [--to <folder>]`: the same path without the popup and the running app.
+func runDownloadCommand(_ text: String, folder: String?) -> Bool {
+    setvbuf(stdout, nil, _IOLBF, 0)   // progress is read through a pipe too
     guard let link = VideoLink(text) else {
         print("Not a link to a YouTube, Instagram, Threads or Facebook video.")
         return false
     }
-    let downloader = VideoDownloader(inbox: nil)
+    let downloader = VideoDownloader(inbox: nil, folder: folder.map { URL(fileURLWithPath: $0, isDirectory: true) })
     var last = ""
     downloader.onStatus = { status in
         let line = status.message + (status.progress.map { " \(Int($0 * 10) * 10)%" } ?? "")

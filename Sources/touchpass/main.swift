@@ -1569,7 +1569,8 @@ if let i = args.firstIndex(of: "--dns") {
 }
 
 if let i = args.firstIndex(of: "--download") {
-    exit(runDownloadCommand(i + 1 < args.count ? args[i + 1] : "") ? 0 : 1)
+    let to = args.firstIndex(of: "--to").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
+    exit(runDownloadCommand(i + 1 < args.count ? args[i + 1] : "", folder: to) ? 0 : 1)
 }
 
 // `--agent` — фоновый запуск из LaunchAgent.

@@ -308,7 +308,7 @@ Open a video or a post on YouTube, Instagram, Threads or Facebook, click the Tou
 in Safari's toolbar → **Download Video**. The file lands in Downloads as an H.264 mp4 (up to
 1080p), a notification says so; the menu shows the progress, Cancel and Show in Finder. A feed
 or a profile is not enough: the address must be of one post. From a terminal:
-`TouchPass.app/Contents/MacOS/touchpass --download <link>`.
+`TouchPass.app/Contents/MacOS/touchpass --download <link> [--to <folder>]`.
 
 How it works: popup (`popup.js`) → `Handler.swift` → a JSON file in the app group folder plus a
 distributed notification (`VideoInbox`) → `VideoDownloader.swift` in the app. Which links count
